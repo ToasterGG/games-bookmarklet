@@ -1,0 +1,292 @@
+Here is the standalone HTML version of the bookmarklet:
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🕹 GAMES</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      height: 100%;
+      background: #0b0b0b;
+      font-family: system-ui, sans-serif;
+      color: #e0e0e0;
+    }
+    #__gml {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 2147483647;
+      background: #0b0b0b;
+      display: flex;
+      flex-direction: column;
+    }
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      background: #111;
+      border-bottom: 1px solid #222;
+      flex-shrink: 0;
+    }
+    .title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #c8ff00;
+      letter-spacing: 0.06em;
+      flex-shrink: 0;
+    }
+    .search {
+      flex: 1;
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 6px;
+      color: #e0e0e0;
+      padding: 7px 12px;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .close-btn {
+      background: none;
+      border: none;
+      color: #555;
+      font-size: 1.4rem;
+      cursor: pointer;
+      line-height: 1;
+      padding: 2px 6px;
+      flex-shrink: 0;
+    }
+    #__gml_body {
+      flex: 1;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 10px;
+      padding: 14px;
+      align-content: start;
+    }
+    #__gml_body.centered {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .card {
+      background: #141414;
+      border: 1px solid #222;
+      border-radius: 8px;
+      padding: 12px;
+      cursor: pointer;
+    }
+    .card:hover {
+      border-color: #c8ff00;
+      background: #191f0a;
+    }
+    .card-title {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #d0d0d0;
+      line-height: 1.4;
+      margin-bottom: 5px;
+    }
+    .card-file {
+      font-size: 0.68rem;
+      color: #3a3a3a;
+    }
+    .back-btn {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      color: #c8ff00;
+      padding: 5px 12px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.8rem;
+    }
+    .game-name {
+      flex: 1;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #d0d0d0;
+    }
+    .status {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      color: #555;
+      font-size: 0.9rem;
+    }
+    iframe {
+      flex: 1;
+      width: 100%;
+      border: none;
+      background: #000;
+    }
+  </style>
+</head>
+<body>
+  <div id="__gml">
+    <div class="bar" id="bar">
+      <span class="title">🕹 GAMES</span>
+      <input class="search" id="search" placeholder="search games..." />
+      <button class="close-btn" id="closeBtn">✕</button>
+    </div>
+    <div id="__gml_body" class="centered">
+      <div class="status" id="msg">
+        <div style="color:#c8ff00;font-size:1rem;">Fetching game list…</div>
+        <div style="color:#444;font-size:.75rem;">from GitHub API</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var G = [];
+      var RAW = 'https://raw.githubusercontent.com/CoolDude2349/Offline-HTML-Games-Pack/master/offline/';
+      var O = document.getElementById('__gml');
+      var bar = document.getElementById('bar');
+      var search = document.getElementById('search');
+      var closeBtn = document.getElementById('closeBtn');
+      var body = document.getElementById('__gml_body');
+      var msg = document.getElementById('msg');
+
+      function esc(s) {
+        return ('' + s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function tit(f) {
+        return f.replace(/\.html?$/i, '')
+          .replace(/[-_]/g, ' ')
+          .replace(/\b./g, function (c) { return c.toUpperCase(); });
+      }
+
+      closeBtn.onclick = function () { O.remove(); };
+
+      function renderCards(q) {
+        body.innerHTML = '';
+        var list = q ? G.filter(function (g) {
+          return g.t.toLowerCase().indexOf(q.toLowerCase()) > -1;
+        }) : G;
+
+        if (!list.length) {
+          var d = document.createElement('div');
+          d.style.cssText = 'color:#444;font-size:.85rem;padding:8px;';
+          d.textContent = 'No games match "' + q + '"';
+          body.appendChild(d);
+          return;
+        }
+
+        list.forEach(function (g) {
+          var c = document.createElement('div');
+          c.className = 'card';
+          c.innerHTML =
+            '<div class="card-title">' + esc(g.t) + '</div>' +
+            '<div class="card-file">' + esc(g.f) + '</div>';
+          c.onclick = function () { launch(g); };
+          body.appendChild(c);
+        });
+      }
+
+      search.oninput = function () { renderCards(this.value); };
+
+      function launch(g) {
+        O.innerHTML = '';
+
+        var top = document.createElement('div');
+        top.className = 'bar';
+
+        var back = document.createElement('button');
+        back.className = 'back-btn';
+        back.textContent = '← Games';
+
+        var name = document.createElement('span');
+        name.className = 'game-name';
+        name.textContent = g.t;
+
+        var cb2 = document.createElement('button');
+        cb2.className = 'close-btn';
+        cb2.textContent = '✕';
+        cb2.onclick = function () { O.remove(); };
+
+        back.onclick = function () {
+          O.innerHTML = '';
+          O.appendChild(bar);
+          O.appendChild(body);
+          renderCards(search.value);
+        };
+
+        top.appendChild(back);
+        top.appendChild(name);
+        top.appendChild(cb2);
+        O.appendChild(top);
+
+        var spin = document.createElement('div');
+        spin.className = 'status';
+        spin.textContent = 'Loading ' + g.t + '…';
+        O.appendChild(spin);
+
+        fetch(RAW + encodeURIComponent(g.f) + '?v=' + Date.now())
+          .then(function (r) { return r.text(); })
+          .then(function (html) {
+            O.removeChild(spin);
+            var blob = new Blob([html], { type: 'text/html' });
+            var url = URL.createObjectURL(blob);
+
+            var fr = document.createElement('iframe');
+            fr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock allow-popups');
+            fr.src = url;
+            O.appendChild(fr);
+          })
+          .catch(function (e) {
+            spin.style.color = '#f44';
+            spin.textContent = 'Failed: ' + e.message;
+          });
+      }
+
+      fetch('https://api.github.com/repos/CoolDude2349/Offline-HTML-Games-Pack/git/trees/master?recursive=1')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          G = d.tree
+            .filter(function (f) { return f.path.indexOf('offline/') === 0 && /\.html?$/i.test(f.path); })
+            .map(function (f) {
+              var fn = f.path.slice(8);
+              return { f: fn, t: tit(fn) };
+            })
+            .sort(function (a, b) { return a.t < b.t ? -1 : a.t > b.t ? 1 : 0; });
+
+          search.placeholder = 'search ' + G.length + ' games…';
+          body.classList.remove('centered');
+          renderCards('');
+        })
+        .catch(function (e) {
+          msg.innerHTML =
+            '<div style="color:#f44">Failed to load game list</div>' +
+            '<div style="color:#444;font-size:.75rem;">' + esc(e.message) + '</div>';
+        });
+
+      document.addEventListener('keydown', function kh(e) {
+        if (e.key === 'Escape') {
+          O.remove();
+          document.removeEventListener('keydown', kh);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
+```
