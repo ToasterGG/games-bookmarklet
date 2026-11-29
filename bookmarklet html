@@ -1,6 +1,3 @@
-Here is the standalone HTML version of the bookmarklet:
-
-```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -289,4 +286,3 @@ Here is the standalone HTML version of the bookmarklet:
   </script>
 </body>
 </html>
-```
