@@ -150,13 +150,15 @@
   <script>
     (function () {
       var G = [];
-      var RAW = 'https://raw.githubusercontent.com/CoolDude2349/Offline-HTML-Games-Pack/master/offline/';
+      var REPO = 'CoolDude2349/Offline-HTML-Games-Pack';
+      var RAW = 'https://raw.githubusercontent.com/' + REPO + '/master/offline/';
+      var CACHE_KEY = '__gml_list_v1';
+      var CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours
       var O = document.getElementById('__gml');
       var bar = document.getElementById('bar');
       var search = document.getElementById('search');
       var closeBtn = document.getElementById('closeBtn');
       var body = document.getElementById('__gml_body');
-      var msg = document.getElementById('msg');
 
       function esc(s) {
         return ('' + s)
@@ -173,6 +175,132 @@
       }
 
       closeBtn.onclick = function () { O.remove(); };
+
+      /* ---------- list cache (localStorage can throw, so always guarded) ---------- */
+
+      function readCache() {
+        try {
+          var c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+          if (c && Array.isArray(c.files) && c.files.length) return c;
+        } catch (e) {}
+        return null;
+      }
+
+      function writeCache(files) {
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), files: files }));
+        } catch (e) {}
+      }
+
+      /* ---------- list sources ---------- */
+
+      // Fetch JSON and turn HTTP errors / API error bodies into real Error messages
+      function getJSON(url) {
+        return fetch(url).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            if (!r.ok) throw new Error((d && d.message) || ('HTTP ' + r.status));
+            return d;
+          });
+        });
+      }
+
+      // Primary: GitHub API (rate limited to 60 requests/hour per IP when unauthenticated)
+      function fromGitHub() {
+        return getJSON('https://api.github.com/repos/' + REPO + '/git/trees/master?recursive=1')
+          .then(function (d) {
+            if (!d || !Array.isArray(d.tree)) {
+              throw new Error((d && d.message) || 'GitHub returned no file tree');
+            }
+            return d.tree.map(function (f) { return f.path; });
+          });
+      }
+
+      // Backup: jsDelivr file listing (not subject to the GitHub API limit)
+      function fromJsDelivr() {
+        return getJSON('https://data.jsdelivr.com/v1/packages/gh/' + REPO + '@master?structure=flat')
+          .then(function (d) {
+            if (!d || !Array.isArray(d.files)) throw new Error('jsDelivr returned no file list');
+            return d.files.map(function (f) { return ('' + f.name).replace(/^\//, ''); });
+          });
+      }
+
+      // Paths -> sorted list of game file names inside offline/
+      function toFiles(paths) {
+        return paths
+          .filter(function (p) { return p.indexOf('offline/') === 0 && /\.html?$/i.test(p); })
+          .map(function (p) { return p.slice(8); })
+          .sort(function (a, b) {
+            var x = tit(a), y = tit(b);
+            return x < y ? -1 : x > y ? 1 : 0;
+          });
+      }
+
+      /* ---------- UI ---------- */
+
+      function showStatus(title, sub, retry) {
+        body.classList.add('centered');
+        body.innerHTML = '';
+        var s = document.createElement('div');
+        s.className = 'status';
+
+        var a = document.createElement('div');
+        a.style.cssText = 'font-size:1rem;color:' + (retry ? '#f44' : '#c8ff00') + ';';
+        a.textContent = title;
+
+        var b = document.createElement('div');
+        b.style.cssText = 'color:#444;font-size:.75rem;max-width:90%;text-align:center;';
+        b.textContent = sub;
+
+        s.appendChild(a);
+        s.appendChild(b);
+
+        if (retry) {
+          var btn = document.createElement('button');
+          btn.className = 'back-btn';
+          btn.textContent = 'Retry';
+          btn.onclick = function () { loadList(true); };
+          s.appendChild(btn);
+        }
+        body.appendChild(s);
+      }
+
+      function ready(files) {
+        G = files.map(function (f) { return { f: f, t: tit(f) }; });
+        search.placeholder = 'search ' + G.length + ' games…';
+        body.classList.remove('centered');
+        renderCards(search.value);
+      }
+
+      function loadList(force) {
+        var cached = readCache();
+        if (!force && cached && Date.now() - cached.t < CACHE_TTL) {
+          ready(cached.files);
+          return;
+        }
+
+        showStatus('Fetching game list…', 'from GitHub', false);
+
+        fromGitHub()
+          .catch(function (e1) {
+            return fromJsDelivr().catch(function (e2) {
+              e1.message += ' (backup: ' + e2.message + ')';
+              throw e1;
+            });
+          })
+          .then(function (paths) {
+            var files = toFiles(paths);
+            if (!files.length) throw new Error('No games found in the list');
+            writeCache(files);
+            ready(files);
+          })
+          .catch(function (e) {
+            if (cached) {
+              ready(cached.files); // stale list is better than nothing
+              return;
+            }
+            showStatus('Failed to load game list', e.message, true);
+          });
+      }
 
       function renderCards(q) {
         body.innerHTML = '';
@@ -238,7 +366,10 @@
         O.appendChild(spin);
 
         fetch(RAW + encodeURIComponent(g.f) + '?v=' + Date.now())
-          .then(function (r) { return r.text(); })
+          .then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.text();
+          })
           .then(function (html) {
             O.removeChild(spin);
             var blob = new Blob([html], { type: 'text/html' });
@@ -255,26 +386,7 @@
           });
       }
 
-      fetch('https://api.github.com/repos/CoolDude2349/Offline-HTML-Games-Pack/git/trees/master?recursive=1')
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          G = d.tree
-            .filter(function (f) { return f.path.indexOf('offline/') === 0 && /\.html?$/i.test(f.path); })
-            .map(function (f) {
-              var fn = f.path.slice(8);
-              return { f: fn, t: tit(fn) };
-            })
-            .sort(function (a, b) { return a.t < b.t ? -1 : a.t > b.t ? 1 : 0; });
-
-          search.placeholder = 'search ' + G.length + ' games…';
-          body.classList.remove('centered');
-          renderCards('');
-        })
-        .catch(function (e) {
-          msg.innerHTML =
-            '<div style="color:#f44">Failed to load game list</div>' +
-            '<div style="color:#444;font-size:.75rem;">' + esc(e.message) + '</div>';
-        });
+      loadList(false);
 
       document.addEventListener('keydown', function kh(e) {
         if (e.key === 'Escape') {
